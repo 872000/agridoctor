@@ -93,9 +93,17 @@ def cmd_batch(args):
     annotated_dir.mkdir(parents=True, exist_ok=True)
 
     rows = []
+    skipped = []
     counts = {c: 0 for c in classes}
     for p in images:
-        result = diagnose_image(p)
+        try:
+            result = diagnose_image(p)
+        except (OSError, ValueError) as exc:
+            # One unreadable file must not abort the whole batch: warn,
+            # record it, and keep diagnosing the remaining images.
+            print(f"Skipping {p.name}: {exc}", file=sys.stderr)
+            skipped.append((p.name, str(exc)))
+            continue
         ann, n_boxes = annotate(cv2.imread(str(p)), result["label"], result["confidence"])
         ann_path = annotated_dir / f"annotated_{p.name}"
         cv2.imwrite(str(ann_path), ann)
@@ -114,7 +122,14 @@ def cmd_batch(args):
         f.write("|---|---|---|---|---|\n")
         for name, label, conf, n_boxes, ann in rows:
             f.write(f"| {name} | {label} | {conf:.1%} | {n_boxes} | annotated/{ann} |\n")
+        if skipped:
+            f.write("\n## Skipped\n\n")
+            f.write("Files that could not be read as images; no diagnosis was made.\n\n")
+            for name, reason in skipped:
+                f.write(f"- {name}: {reason}\n")
     print(f"Processed {len(rows)} images.")
+    if skipped:
+        print(f"Skipped {len(skipped)} unreadable image(s) — see report for details.")
     print(f"Report : {report}")
     print(f"Annotated images: {annotated_dir}")
     for c in classes:

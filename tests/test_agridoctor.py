@@ -267,3 +267,24 @@ def test_cli_batch_missing_dir_exits_with_clear_error(tmp_path, capsys):
         cli.main(["batch", str(tmp_path / "no_such_dir")])
     assert excinfo.value.code == 1
     assert "No such directory" in capsys.readouterr().err
+
+
+def test_cli_batch_skips_unreadable_image_and_continues(tmp_path, sample_images, capsys):
+    from agridoctor import cli
+    src = tmp_path / "images"
+    src.mkdir()
+    good = src / "healthy.png"
+    cv2.imwrite(str(good), sample_images["healthy"])
+    bad = src / "corrupt.png"
+    bad.write_bytes(b"this is not image data")
+    out = tmp_path / "report"
+    cli.main(["batch", str(src), "--out", str(out)])
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "healthy.png" in report
+    assert (out / "annotated" / "annotated_healthy.png").exists()
+    # the corrupt file is listed under Skipped, not diagnosed, and the
+    # batch still completed instead of crashing on it
+    assert "Skipped" in report
+    assert "corrupt.png" in report
+    assert not (out / "annotated" / "annotated_corrupt.png").exists()
+    assert "Skipping corrupt.png" in capsys.readouterr().err
